@@ -76,6 +76,9 @@ func InitV1Router() http.Handler {
 
 			v1StorageGroup.DELETE("", v1.DeleteStorage)
 			v1StorageGroup.GET("", v1.GetStorageList)
+			v1StorageGroup.POST("/mounts/inspect", v1.PostInspectMounts)
+			v1StorageGroup.POST("/mounts/prepare", v1.PostPrepareMount)
+			v1StorageGroup.POST("/mounts/fix-permissions", v1.PostFixMountPermissions)
 		}
 		v1CloudGroup := v1Group.Group("/cloud")
 		v1CloudGroup.Use()

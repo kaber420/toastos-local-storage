@@ -28,7 +28,6 @@ import (
 	"github.com/IceWhaleTech/CasaOS-LocalStorage/route"
 	"github.com/IceWhaleTech/CasaOS-LocalStorage/service"
 	"github.com/coreos/go-systemd/daemon"
-	"github.com/robfig/cron/v3"
 	"github.com/samber/lo"
 	"go.uber.org/zap"
 )
@@ -152,16 +151,6 @@ func main() {
 	defer cancel()
 
 	go monitorUEvent(ctx)
-
-	go sendStorageStats()
-
-	crontab := cron.New(cron.WithSeconds())
-	if _, err := crontab.AddFunc("@every 5s", sendStorageStats); err != nil {
-		logger.Error("crontab add func error", zap.Error(err))
-	}
-
-	crontab.Start()
-	defer crontab.Stop()
 
 	listener, err := net.Listen("tcp", net.JoinHostPort(localhost, "0"))
 	if err != nil {
