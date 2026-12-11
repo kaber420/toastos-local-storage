@@ -32,8 +32,8 @@ func NewService(db *gorm.DB) Services {
 		panic(err)
 	}
 
-	notifySystem := external.NewNotifyService(config.CommonInfo.RuntimePath)
-	sharesService := external.NewShareService(config.CommonInfo.RuntimePath)
+	notifySystem := NewUnixNotifyService("")
+	sharesService := NewUnixShareService("")
 
 	return &store{
 		usb:          NewUSBService(),

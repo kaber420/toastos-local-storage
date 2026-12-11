@@ -192,6 +192,11 @@ func main() {
 		},
 	}
 
+	if _, err := route.StartIPCUnixServer("", uint32(os.Geteuid())); err != nil {
+		logger.Error("Failed to start local-storage IPC unix server", zap.Error(err))
+		panic(err)
+	}
+
 	if supported, err := daemon.SdNotify(false, daemon.SdNotifyReady); err != nil {
 		logger.Error("Failed to notify systemd that local storage service is ready", zap.Error(err))
 	} else if supported {
