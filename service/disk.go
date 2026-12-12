@@ -6,18 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"io/ioutil"
-	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	command2 "github.com/IceWhaleTech/CasaOS-Common/utils/command"
 	"github.com/IceWhaleTech/CasaOS-Common/utils/constants"
-	"github.com/IceWhaleTech/CasaOS-Common/utils/exec"
 	"github.com/IceWhaleTech/CasaOS-Common/utils/file"
 	"github.com/IceWhaleTech/CasaOS-Common/utils/logger"
 	"github.com/IceWhaleTech/CasaOS-LocalStorage/codegen/message_bus"
@@ -758,44 +758,42 @@ func (d *diskService) InitCheck() {
 }
 
 func (d *diskService) GetSystemDf() (model.DFDiskSpace, error) {
-	out, err := exec.Command("df", "-kPT").Output()
-	if err != nil {
-		log.Fatal(err)
+	var stat syscall.Statfs_t
+	if err := syscall.Statfs("/", &stat); err != nil {
+		return model.DFDiskSpace{}, err
 	}
 
-	outputStr := string(out)
-	// 按行分割字符串
-	lines := strings.Split(outputStr, "\n")
-	// 忽略第一行（标题行）
-	lines = lines[1:]
-	// 遍历每一行，解析文件信息
-	for _, line := range lines {
-		// 分割行，获取各个字段
-		fields := strings.Fields(line)
-		// 如果行为空，则跳过
-		if len(fields) == 0 {
-			continue
-		}
-		if len(fields) == 7 && fields[6] == "/" {
-			m := model.DFDiskSpace{
-				FileSystem: fields[0],
-				Type:       fields[1],
+	bsize := uint64(stat.Bsize)
+	total := stat.Blocks * bsize
+	avail := stat.Bavail * bsize
+	used := (stat.Blocks - stat.Bfree) * bsize
 
-				UsePercent: fields[5],
-				MountedOn:  fields[6],
+	usePercent := "0%"
+	if used+avail > 0 {
+		usePercent = fmt.Sprintf("%d%%", int(math.Round(float64(used)*100/float64(used+avail))))
+	}
+
+	fileSystem := "/"
+	fsType := ""
+	if raw, err := os.ReadFile("/proc/mounts"); err == nil {
+		for _, line := range strings.Split(string(raw), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) >= 3 && fields[1] == "/" {
+				fileSystem = fields[0]
+				fsType = fields[2]
 			}
-			b, _ := strconv.ParseInt(fields[2], 10, 64)
-			u, _ := strconv.ParseInt(fields[3], 10, 64)
-			a, _ := strconv.ParseInt(fields[4], 10, 64)
-			m.Blocks = strconv.FormatInt(b*1024, 10)
-			m.Used = strconv.FormatInt(u*1024, 10)
-			m.Available = strconv.FormatInt(a*1024, 10)
-			return m, nil
-		} else {
-			continue
 		}
 	}
-	return model.DFDiskSpace{}, errors.New("not found")
+
+	return model.DFDiskSpace{
+		FileSystem: fileSystem,
+		Type:       fsType,
+		Blocks:     strconv.FormatUint(total, 10),
+		Used:       strconv.FormatUint(used, 10),
+		Available:  strconv.FormatUint(avail, 10),
+		UsePercent: usePercent,
+		MountedOn:  "/",
+	}, nil
 }
 
 func NewDiskService(db *gorm.DB) DiskService {
