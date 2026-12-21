@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -16,7 +17,6 @@ import (
 	"syscall"
 	"time"
 
-	command2 "github.com/IceWhaleTech/CasaOS-Common/utils/command"
 	"github.com/IceWhaleTech/CasaOS-Common/utils/constants"
 	"github.com/IceWhaleTech/CasaOS-Common/utils/file"
 	"github.com/IceWhaleTech/CasaOS-Common/utils/logger"
@@ -151,8 +151,11 @@ func (d *diskService) RemoveLSBLKCache() {
 }
 
 func (d *diskService) UmountUSB(path string) error {
-	_, err := command2.ExecResultStr("source " + config.AppInfo.ShellPath + "/local-storage-helper.sh ;UDEVILUmount " + path)
-	if err != nil {
+	if out, err := exec.Command("udevil", "umount", "-f", path).CombinedOutput(); err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg != "" {
+			return fmt.Errorf("udevil umount failed: %s: %w", msg, err)
+		}
 		return err
 	}
 
@@ -437,13 +440,63 @@ func (d *diskService) MountDisk(path, mountPoint string) (string, error) {
 		return "", err
 	}
 
-	if out, err := command2.OnlyExec("source " + config.AppInfo.ShellPath + "/local-storage-helper.sh ;do_mount " + path + " " + mountPoint); err != nil {
-		logger.Error("error when mounting", zap.Error(err), zap.String("path", path), zap.String("mount point", mountPoint), zap.String("output", string(out)))
+	if out, err := mountDevice(path, mountPoint); err != nil {
+		logger.Error("error when mounting", zap.Error(err), zap.String("path", path), zap.String("mount point", mountPoint), zap.String("output", out))
 		return out, err
 	}
 
 	// return "", partition.ProbePartition(path)
 	return "", nil
+}
+
+func mountDevice(device, mountPoint string) (string, error) {
+	lsblkOut, err := exec.Command("lsblk", "-o", "mountpoint", "-nr", device).Output()
+	if err == nil {
+		if mp := strings.TrimSpace(strings.SplitN(string(lsblkOut), "\n", 2)[0]); mp != "" {
+			msg := fmt.Sprintf("%s is already mounted at %s", device, mp)
+			return msg, errors.New(msg)
+		}
+	}
+
+	fsTypeOut, err := exec.Command("blkid", "-o", "value", "-s", "TYPE", device).Output()
+	fsType := strings.TrimSpace(string(fsTypeOut))
+	if err != nil || fsType == "" {
+		msg := fmt.Sprintf("%s does not have a filesystem or it might be corrupted. Please consider format it.", device)
+		return msg, errors.New(msg)
+	}
+
+	label := mountPoint
+	if mtab, err := os.ReadFile("/etc/mtab"); err == nil && strings.Contains(string(mtab), " "+label+" ") {
+		label = label + "-" + device
+	}
+	if label == "" {
+		label = device
+	}
+	target := label
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		return err.Error(), err
+	}
+
+	var cmd *exec.Cmd
+	switch fsType {
+	case "vfat":
+		cmd = exec.Command("mount", "-t", "vfat", "-o", "rw,relatime,users,gid=100,umask=000,shortname=mixed,utf8=1,flush", device, target)
+	case "ext2", "ext3", "ext4":
+		cmd = exec.Command("mount", "-o", "noatime", device, target)
+	case "exfat":
+		cmd = exec.Command("mount", "-t", "exfat", device, target)
+	case "ntfs":
+		cmd = exec.Command("ntfs-3g", device, target)
+	case "iso9660":
+		cmd = exec.Command("mount", "-t", "iso9660", device, target)
+	default:
+		_ = os.Remove(target)
+		msg := fmt.Sprintf("Unsupported filesystem type: %s", fsType)
+		return msg, errors.New(msg)
+	}
+
+	out, err := cmd.CombinedOutput()
+	return string(out), err
 }
 
 func (d *diskService) SaveMountPointToDB(m model2.Volume) error {

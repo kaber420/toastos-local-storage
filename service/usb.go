@@ -2,8 +2,8 @@ package service
 
 import (
 	"os"
+	"os/exec"
 
-	"github.com/IceWhaleTech/CasaOS-Common/utils/command"
 	"github.com/IceWhaleTech/CasaOS-Common/utils/logger"
 	"github.com/IceWhaleTech/CasaOS-LocalStorage/pkg/config"
 	"github.com/shirou/gopsutil/host"
@@ -30,12 +30,21 @@ func (s *usbService) UpdateUSBAutoMount(state string) {
 
 func (s *usbService) ExecUSBAutoMountShell(state string) {
 	if state == "False" {
-		if _, err := command.OnlyExec("source " + config.AppInfo.ShellPath + "/local-storage-helper.sh ;USB_Stop_Auto"); err != nil {
-			logger.Error("error when executing shell script to stop USB automount", zap.Error(err))
+		if out, err := exec.Command("systemctl", "stop", "devmon@devmon").CombinedOutput(); err != nil {
+			logger.Error("error when stopping devmon@devmon", zap.Error(err), zap.String("output", string(out)))
+		}
+		if out, err := exec.Command("systemctl", "disable", "devmon@devmon").CombinedOutput(); err != nil {
+			logger.Error("error when disabling devmon@devmon", zap.Error(err), zap.String("output", string(out)))
+		}
+		if out, err := exec.Command("udevil", "clean").CombinedOutput(); err != nil {
+			logger.Error("error when running udevil clean", zap.Error(err), zap.String("output", string(out)))
 		}
 	} else {
-		if _, err := command.OnlyExec("source " + config.AppInfo.ShellPath + "/local-storage-helper.sh ;USB_Start_Auto"); err != nil {
-			logger.Error("error when executing shell script to start USB automount", zap.Error(err))
+		if out, err := exec.Command("systemctl", "enable", "devmon@devmon").CombinedOutput(); err != nil {
+			logger.Error("error when enabling devmon@devmon", zap.Error(err), zap.String("output", string(out)))
+		}
+		if out, err := exec.Command("systemctl", "start", "devmon@devmon").CombinedOutput(); err != nil {
+			logger.Error("error when starting devmon@devmon", zap.Error(err), zap.String("output", string(out)))
 		}
 	}
 }
